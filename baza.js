@@ -2,7 +2,8 @@
 (function (glob) {
   'use strict';
   const MIGRACJE = [
-    db => { db.createObjectStore('dzieci', { keyPath: 'id' }); db.createObjectStore('wpisy', { keyPath: 'id' }); db.createObjectStore('ustawienia', { keyPath: 'klucz' }); }
+    db => { db.createObjectStore('dzieci', { keyPath: 'id' }); db.createObjectStore('wpisy', { keyPath: 'id' }); db.createObjectStore('ustawienia', { keyPath: 'klucz' }); },
+    db => { db.createObjectStore('dostarczone', { keyPath: 'id' }); }   // identyfikatory wpisów, które są już na komputerze
   ];
   function otworz(nazwa, migracje) {
     migracje = migracje || MIGRACJE;
@@ -20,6 +21,12 @@
             const t = db.transaction(sklep, 'readwrite', { durability: 'strict' });
             t.oncomplete = () => ok2(); t.onerror = t.onabort = () => zle2(t.error || new Error('zapis przerwany'));
             lista.forEach(x => t.objectStore(sklep).put(x));
+          }),
+          /** Kilka zmian jednym ruchem: zapisuje się wszystko albo nic. zmiany dostaje sklepy po nazwach. */
+          razem: (sklepy, zmiany) => new Promise((ok2, zle2) => {
+            const t = db.transaction(sklepy, 'readwrite', { durability: 'strict' });
+            t.oncomplete = () => ok2(); t.onerror = t.onabort = () => zle2(t.error || new Error('zapis przerwany'));
+            zmiany(Object.fromEntries(sklepy.map(x => [x, t.objectStore(x)])));
           }),
           usun: (sklep, id) => new Promise((ok2, zle2) => { const t = db.transaction(sklep, 'readwrite', { durability: 'strict' }); t.oncomplete = () => ok2(); t.onerror = t.onabort = () => zle2(t.error); t.objectStore(sklep).delete(id); })
         });

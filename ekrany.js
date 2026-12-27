@@ -1,10 +1,10 @@
-/* Ekrany telefonu. Adresy: # start, #u lista umiejętności, #o/J obszar, #k/k27 umiejętność i cała grupa, #d dzieci, #p/<id> jedno dziecko, #lista, #ust, #ust/um. */
+/* Ekrany telefonu. Adresy: # start, #u lista umiejętności, #o/J obszar, #k/k27 umiejętność i cała grupa, #d dzieci, #p/<id> jedno dziecko, #lista, #tel połączenie z komputerem, #ust, #ust/um. */
 (function () {
   'use strict';
-  const L = globalThis.Oceny, LD = globalThis.ListaDzieci, B = globalThis.Baza, W = globalThis.UMIEJETNOSCI, PODSTAWA = globalThis.PODSTAWA;
+  const L = globalThis.Oceny, LD = globalThis.ListaDzieci, B = globalThis.Baza, P = globalThis.Polaczenie, W = globalThis.UMIEJETNOSCI, PODSTAWA = globalThis.PODSTAWA;
   const RODZAJE = { fakt: 'Fakt', zainteresowanie: 'Zainteresowanie', sprawdzic: 'Do sprawdzenia' };
   const PRAWDZIWA = 'zerowka', PROBNA = 'zerowka-proba';   // próba ma osobną bazę, więc nigdy nie miesza się z prawdziwą grupą
-  let baza, stan, dzieci = [], ust = {}, proba = localStorage.getItem('proba') === '1', kanal, stare = false;
+  let baza, stan, dzieci = [], ust = {}, swieze = [], proba = localStorage.getItem('proba') === '1', kanal, stare = false;
   const $e = document.getElementById('ekran');
 
   // ---------- drobiazgi ----------
@@ -46,7 +46,8 @@
   }
   /** Dopisuje wpisy: najpierw na ekran, od razu potem na stałe. Gdy telefon odmówi zapisu, ekran wraca do tego, co naprawdę zapisane. */
   async function dopisz(pola) {
-    const wpisy = pola.map(p => { const w = { id: id(), etap: etap(), czas: stan.czas(new Date()), urzadzenie: ust.urzadzenie, ...p }; stan.dodaj(w); return w; });
+    const zam = ust.zamiany || {};   // dziecko mogło właśnie dostać identyfikator z komputera
+    const wpisy = pola.map(p => { const w = { id: id(), etap: etap(), czas: stan.czas(new Date()), urzadzenie: ust.urzadzenie, ...p, dzieckoId: zam[p.dzieckoId] || p.dzieckoId }; stan.dodaj(w); swieze.push(w); return w; });
     try { await baza.zapisz('wpisy', wpisy); daj('zmiana'); } catch (e) { klopot(e); }
   }
   async function klopot(e) {
@@ -55,15 +56,42 @@
   }
   async function zapiszDzieci(nowe) { dzieci = nowe; try { await baza.zapisz('dzieci', nowe); daj('zmiana'); } catch (e) { klopot(e); } }
   async function wczytaj() {
+    swieze = [];
     const [d, w, u] = await Promise.all(['dzieci', 'wpisy', 'ustawienia'].map(baza.wszystko));
-    dzieci = d; stan = new L.Stan(w); ust = Object.fromEntries(u.map(x => [x.klucz, x.wartosc]));
+    dzieci = d; stan = new L.Stan(w); swieze.forEach(x => stan.dodaj(x));   // także ocena dotknięta w trakcie wczytywania
+    ust = Object.fromEntries(u.map(x => [x.klucz, x.wartosc]));
     if (!ust.urzadzenie) await ustaw('urzadzenie', id());
+    await syn.wczytaj();
   }
   async function otworz() {
     if (baza) baza.db.close();
     baza = await B.otworz(proba ? PROBNA : PRAWDZIWA);
     baza.db.onversionchange = () => { baza.db.close(); location.reload(); };   // nowsza wersja w drugim oknie
     await wczytaj();
+  }
+
+  // ---------- komputer ----------
+  const syn = globalThis.Synchronizacja({
+    baza: () => baza, ust: () => ust, ustaw, proba: () => proba, dzieci: () => dzieci, stan: () => pokazStan(),
+    /** W trakcie oceniania ekran się nie przerysowuje, chyba że zmieniły się identyfikatory dzieci. */
+    async poZmianie(z) {
+      if (z.dane || z.zamiany) { await wczytaj(); daj('zmiana'); }
+      if (document.querySelector('dialog')) return;
+      if (z.zamiany || (z.dane && /^#?(d|tel)?$/.test(location.hash))) { const y = scrollY; rysuj(); scrollTo(0, y); }
+    }
+  });
+  const doWyslania = () => { let n = 0; stan.znane.forEach(i => { if (!syn.dostarczone.has(i)) n++; }); return n; };
+  const kiedy = c => (L.dzien(new Date(c)) === dzis() ? 'dziś' : data(c)) + ', ' + new Date(c).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+  function opisStanu() {
+    const n = doWyslania();
+    if (syn.trwa) return 'Łączę z komputerem…';
+    if (n) return 'Do wysłania: ' + n + '. Otwórz mnie w domu, a wyślę je na komputer.';
+    return ust.sync ? 'Wszystko jest na komputerze (' + kiedy(ust.sync.czas) + ').' : 'Połączenie jest zapisane.';
+  }
+  function pokazStan() {
+    document.querySelectorAll('.stansyn').forEach(e => { e.textContent = opisStanu(); });
+    document.querySelectorAll('.bladsyn').forEach(e => { e.textContent = syn.blad; e.hidden = !syn.blad || syn.trwa; });
+    document.querySelectorAll('.przysyn').forEach(e => { e.disabled = syn.trwa; });
   }
 
   // ---------- okienka i „Cofnij” ----------
@@ -175,12 +203,15 @@
         const g = l.filter(u => ileMa(u) >= a.length).length, i = h('i', {}); i.style.width = 100 * l.reduce((s, u) => s + ileMa(u), 0) / Math.max(1, l.length * a.length) + '%';
         return h('li', {}, h('a', { class: 'poz', href: '#o/' + o }, h('span', { class: 'naz' }, n, h('span', { class: 'postep' }, i)), h('span', { class: 'st' + (g === l.length ? ' gotowe' : '') }, g + ' z ' + l.length)));
       })),
-      h('p', { class: 'szary maly', id: 'zapisane' }, stan.ile ? 'Wszystko jest zapisane w tym telefonie. ' + (nowe > 0 ? 'Jeszcze nie w pliku: ' + L.odmiana(nowe, 'zapis', 'zapisy', 'zapisów') + '.' : 'Ostatni plik ma już wszystko.') : 'Oceny zapisują się w telefonie same, także bez internetu.')
+      ust.komputer ? [h('p', { class: 'szary maly stansyn', id: 'zapisane' }, opisStanu()), h('button', { class: 'link', onclick: () => idz('tel') }, 'Połączenie z komputerem')]
+        : [h('p', { class: 'szary maly', id: 'zapisane' }, stan.ile ? 'Wszystko jest zapisane w tym telefonie. ' + (nowe > 0 ? 'Jeszcze nie w pliku: ' + L.odmiana(nowe, 'zapis', 'zapisy', 'zapisów') + '.' : 'Ostatni plik ma już wszystko.') : 'Oceny zapisują się w telefonie same, także bez internetu.'),
+          h('button', { class: 'link', onclick: () => idz('tel') }, 'Połącz z komputerem')]
     ], { start: true, prawo: ikona('ust', 'Ustawienia', () => idz('ust')) });
   }
   function powitanie() {
     uklad('Zerówka', [paskiInformacji(), h('p', {}, 'Dodaj dzieci ze swojej grupy albo najpierw wypróbuj aplikację na zmyślonych.'),
       h('button', { class: 'b pri', onclick: () => idz('lista') }, 'Dodaj listę dzieci'),
+      h('button', { class: 'b', onclick: () => idz('tel') }, 'Pobierz listę z komputera'),
       proba ? null : h('button', { class: 'b', onclick: zacznijProbe }, 'Wypróbuj na zmyślonej grupie'),
       h('p', { class: 'szary maly' }, 'W telefonie zostaje tylko numer, imię i pierwsza litera nazwiska. Telefon powinien mieć włączoną blokadę ekranu.')], { start: true, prawo: ikona('ust', 'Ustawienia', () => idz('ust')) });
   }
@@ -245,7 +276,11 @@
   }
 
   // ---------- lista dzieci ----------
+  /** Po połączeniu lista przychodzi z komputera i tam się ją zmienia. */
+  const zKomputera = () => !!(ust.komputer && ust.sync);
   function ekranListy() {
+    if (zKomputera()) return uklad('Dzieci', [h('p', {}, 'Listę zmieniasz na komputerze, w zakładce „Grupa”. Telefon pobierze ją przy następnym połączeniu.'),
+      h('ul', { class: 'lista' }, aktywne().map(d => h('li', {}, h('div', { class: 'poz' }, h('span', { class: 'naz' }, d.numer + '. ' + podpis(d))))))]);
     const t = h('textarea', { 'aria-label': 'Lista dzieci', autocapitalize: 'words', placeholder: '1 Ala Zielna\n2 Bartek Wymysłowski', oninput: () => { kolejnosc = undefined; pokaz(); } }), box = h('div', {});
     let kolejnosc;
     function pokaz() {
@@ -285,12 +320,53 @@
     }, 'zle']]);
   }
 
+  // ---------- połączenie z komputerem ----------
+  let strumien = null;
+  function zamknijAparat() { if (strumien) strumien.getTracks().forEach(t => t.stop()); strumien = null; }
+  function ekranTelefonu() {
+    const k = ust.komputer, obraz = h('video', { muted: true, playsinline: '' }), aparat = h('div', { class: 'aparat', hidden: true }, obraz, h('button', { class: 'b', onclick: () => { zamknijAparat(); aparat.hidden = true; } }, 'Anuluj'));
+    const komunikat = h('p', { class: 'pasek bladsyn', role: 'alert', hidden: true });
+    async function skanuj() {
+      const nieda = t => { komunikat.textContent = t; komunikat.hidden = false; };
+      komunikat.hidden = true;
+      if (!('BarcodeDetector' in window)) return nieda('Ta przeglądarka nie odczytuje kodów. Otwórz Zerówkę w Chrome.');
+      let st, czytnik;
+      try { czytnik = new BarcodeDetector({ formats: ['qr_code'] }); st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); }
+      catch (e) { return nieda('Aparat jest niedostępny. Zezwól Zerówce na aparat i spróbuj jeszcze raz.'); }
+      zamknijAparat(); strumien = st; aparat.hidden = false; obraz.srcObject = st;
+      try { await obraz.play(); } catch (e) { }
+      while (strumien === st) {
+        let kody = []; try { kody = await czytnik.detect(obraz); } catch (e) { }
+        for (const x of kody) {
+          const n = P.rozbierzKod(x.rawValue); if (!n || strumien !== st) continue;
+          zamknijAparat();
+          if (n.proba !== proba) { aparat.hidden = true; return nieda(n.proba ? 'Komputer pracuje teraz na zmyślonej grupie. Najpierw włącz w ustawieniach „Wypróbuj na zmyślonej grupie”.' : 'To jest kod do prawdziwej grupy. Najpierw zakończ próbę.'); }
+          drga(30); syn.blad = ''; await ustaw('komputer', n); rysuj(); return;
+        }
+        await new Promise(r => setTimeout(r, 150));
+      }
+    }
+    if (!k) return uklad('Połącz z komputerem', [h('ol', {}, h('li', {}, 'Na komputerze otwórz Zerówkę i zakładkę „Telefon”.'), h('li', {}, 'Dotknij przycisku poniżej i skieruj telefon na kod.')), komunikat, h('button', { class: 'b pri', onclick: skanuj }, 'Zeskanuj kod'), aparat]);
+    uklad('Komputer', [h('p', { class: 'stansyn' }, opisStanu()), komunikat,
+      h('button', { class: 'b pri przysyn', onclick: () => syn.wTle(true) }, ust.sync ? 'Połącz teraz' : 'Połącz'),
+      ust.sync ? h('p', { class: 'szary maly' }, 'W domu, gdy komputer jest włączony, otwarta Zerówka łączy się sama.') : h('p', { class: 'szary' }, 'Kod jest zapisany. Jeśli Chrome zapyta o dostęp do urządzeń w sieci lokalnej, wybierz „Zezwól”.'),
+      h('h2', {}, 'Gdy to nie działa'),
+      h('button', { class: 'b przysyn', onclick: () => syn.przeskok().catch(klopot) }, 'Wyślij na komputer'), h('p', { class: 'szary maly' }, 'Otworzy się na chwilę strona komputera i zaraz wrócisz do aplikacji.'),
+      h('button', { class: 'b', onclick: skanuj }, 'Zeskanuj nowy kod'), aparat]);
+    pokazStan();
+  }
+  async function wrocZKomputera() {
+    if (!location.hash.startsWith('#odp=')) return;
+    const hash = location.hash; history.replaceState({ g: 0 }, '', '#tel'); tu = '#tel'; glebokosc = 0;
+    const u = await syn.powrot(hash); rysuj();
+    if (u) okno('Oceny są na komputerze', h('p', {}, opisStanu()));
+  }
+
   // ---------- plik z ocenami ----------
-  /** Ta sama paczka, którą później wyśle synchronizacja. Przed połączeniem z komputerem nie ma jeszcze klucza, więc plik jest zwykłym tekstem. */
+  /** Ta sama paczka, którą wysyła synchronizacja, ale ze wszystkimi wpisami. Przed połączeniem z komputerem nie ma jeszcze klucza, więc plik jest zwykłym tekstem. */
   async function zrobPlik() {
-    const wpisy = await baza.wszystko('wpisy'), t = new Date(), z = n => String(n).padStart(2, '0');
-    const tresc = JSON.stringify({ format: 'zerowka', wersja: 1, proba, urzadzenie: ust.urzadzenie, utworzono: t.toISOString(), dzieci, wlasne: ust.wlasne || [], ukryte: ust.ukryte || [], pelna: !!ust.pelna, wpisy });
-    return { ile: wpisy.length, plik: new File([tresc], 'zerowka-' + (proba ? 'proba-' : '') + L.dzien(t) + '-' + z(t.getHours()) + z(t.getMinutes()) + '.txt', { type: 'text/plain' }) };
+    const p = await syn.paczka(true), t = new Date(), z = n => String(n).padStart(2, '0'), tresc = ust.komputer ? await P.zamknij(ust.komputer.klucz, 'telefon', p) : JSON.stringify(p);
+    return { ile: p.wpisy.length, plik: new File([tresc], 'zerowka-' + (proba ? 'proba-' : '') + L.dzien(t) + '-' + z(t.getHours()) + z(t.getMinutes()) + '.txt', { type: 'text/plain' }) };
   }
   /** Plik trafia do Pobranych. navigator.share pominięte celowo: na Samsungu Quick Share zgłasza błąd dla pliku z Chrome, a ten sam plik z Pobranych dochodzi. */
   async function wyslijPlik() {
@@ -298,7 +374,7 @@
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     await ustaw('plik', { czas: new Date().toISOString(), ile }); rysuj();
     okno('Plik jest w telefonie', [h('p', {}, h('b', {}, plik.name)), h('p', {}, 'Teraz wyślij go na komputer:'),
-      h('ol', {}, h('li', {}, 'Otwórz aplikację Moje pliki, a w niej folder Pobrane.'), h('li', {}, 'Przytrzymaj ten plik i dotknij Udostępnij.'), h('li', {}, 'Wybierz Quick Share, a potem swój komputer.')),
+      h('ol', {}, h('li', {}, 'Otwórz aplikację Moje pliki, a w niej folder Pobrane.'), h('li', {}, 'Przytrzymaj ten plik i dotknij Udostępnij.'), h('li', {}, 'Wybierz Quick Share, a potem swój komputer.'), ust.komputer ? h('li', {}, 'Na komputerze w Zerówce, w zakładce „Telefon”, kliknij „Wczytaj plik”.') : null),
       h('p', { class: 'szary maly' }, 'Możesz też przenieść plik kablem. Nie wysyłaj go mailem ani komunikatorem.')]);
   }
 
@@ -313,14 +389,21 @@
       h('p', { class: 'szary maly' }, 'Zmiana listy nie usuwa żadnej oceny.'),
       przelacznik('odNowa', 'Oceniam wszystko od nowa', 'Bez tego „umie” z wcześniejszego etapu obowiązuje dalej.'),
       h('ul', { class: 'lista' }, h('li', {}, h('a', { class: 'poz', href: '#ust/um' }, h('span', { class: 'naz' }, 'Własne i ukryte umiejętności'))), h('li', {}, h('a', { class: 'poz', href: '#lista' }, h('span', { class: 'naz' }, 'Dzieci'), h('span', { class: 'st' }, String(aktywne().length))))),
+      h('h2', {}, 'Komputer'), h('ul', { class: 'lista' }, h('li', {}, h('a', { class: 'poz', href: '#tel' }, h('span', { class: 'naz' }, 'Połączenie z komputerem'), h('span', { class: 'st' }, ust.komputer ? 'połączony' : 'Połącz')))),
       h('h2', {}, 'Plik z ocenami'),
-      h('p', {}, 'Plik zawiera imiona i oceny i nie jest zaszyfrowany. Przenieś go na komputer kablem albo przez Quick Share, nie mailem.'),
+      h('p', {}, ust.komputer ? 'Plik przyda się, gdy telefon nie może połączyć się z komputerem. Jest zaszyfrowany i odczyta go tylko Twój komputer.' : 'Plik zawiera imiona i oceny i nie jest zaszyfrowany. Przenieś go na komputer kablem albo przez Quick Share, nie mailem.'),
       h('button', { class: 'b pri', disabled: !stan.ile, onclick: wyslijPlik }, 'Wyślij plik'),
       ust.plik ? h('p', { class: 'szary maly' }, 'Ostatni zapisany plik: ' + new Date(ust.plik.czas).toLocaleString('pl-PL', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + '.') : null,
       h('h2', {}, 'Dane w telefonie'), trwale,
-      proba ? h('button', { class: 'b zle', onclick: koniecProby }, 'Zakończ próbę') : [h('button', { class: 'b zle', disabled: true }, 'Usuń dane z telefonu'), h('p', { class: 'szary maly' }, 'Będzie można usunąć dane, gdy wszystkie oceny znajdą się na komputerze.'), h('button', { class: 'b', onclick: zacznijProbe }, 'Wypróbuj na zmyślonej grupie')]
+      proba ? h('button', { class: 'b zle', onclick: koniecProby }, 'Zakończ próbę') : [h('button', { class: 'b zle', disabled: !zKomputera() || doWyslania() > 0, onclick: usunDane }, 'Usuń dane z telefonu'), h('p', { class: 'szary maly' }, zKomputera() && !doWyslania() ? 'Wszystkie oceny są na komputerze.' : 'Będzie można usunąć dane, gdy wszystkie oceny znajdą się na komputerze.'), h('button', { class: 'b', onclick: zacznijProbe }, 'Wypróbuj na zmyślonej grupie')]
     ]);
     if (navigator.storage && navigator.storage.persisted) navigator.storage.persisted().then(t => { trwale.textContent = 'Zapisów: ' + stan.ile + '. ' + (t ? 'Telefon nie usunie ich sam.' : 'Zainstaluj aplikację na ekranie głównym, żeby telefon nie usunął ich sam, gdy zabraknie miejsca.'); });
+  }
+  function usunDane() {
+    okno('Usunąć dane z tego telefonu?', h('p', {}, 'Z telefonu znikną dzieci, oceny i połączenie z komputerem. Na komputerze wszystko zostanie. Nie da się tego cofnąć w telefonie.'), [['Anuluj'], ['Usuń', async () => {
+      if (doWyslania()) return;
+      baza.db.close(); baza = null; await B.skasuj(PRAWDZIWA); localStorage.clear(); await otworz(); idz(''); rysuj();
+    }, 'zle']]);
   }
   function ustawieniaUm() {
     const nazwa = h('input', { maxlength: '45', placeholder: 'Np. Wiąże sznurowadła' }), obszar = h('select', {}, Object.entries(L.OBSZARY).map(([k, n]) => h('option', { value: k }, n)));
@@ -345,13 +428,15 @@
   function rysuj() {
     const [a, b] = decodeURIComponent(location.hash.slice(1)).split('/');
     const u = a === 'k' && kazda(b), d = a === 'p' && dzieci.find(x => x.id === b);
-    if (a === 'lista') ekranListy(); else if (a === 'ust') { if (b === 'um') ustawieniaUm(); else ustawienia(); }
+    zamknijAparat();
+    if (a === 'lista') ekranListy(); else if (a === 'tel') ekranTelefonu(); else if (a === 'ust') { if (b === 'um') ustawieniaUm(); else ustawienia(); }
     else if (!dzieci.length) powitanie();
     else if (u) ekranUmiejetnosci(u); else if (d) ekranDziecka(d); else if (a === 'u') listaUmiejetnosci(); else if (a === 'o' && L.OBSZARY[b]) listaUmiejetnosci(b); else if (a === 'd') wybierzDziecko(); else start();
   }
   history.scrollRestoration = 'manual';
   addEventListener('popstate', e => { glebokosc = (e.state && e.state.g) || 0; });
   addEventListener('hashchange', () => {
+    if (location.hash.startsWith('#odp=')) { wrocZKomputera(); return; }
     miejsca[tu] = przewiniecie; const nowe = !history.state; if (nowe) { glebokosc++; history.replaceState({ g: glebokosc }, ''); }
     tu = location.hash; schowajCofnij(); document.querySelectorAll('dialog').forEach(x => x.close());
     rysuj(); scrollTo(0, nowe ? 0 : miejsca[tu] || 0); przewiniecie = scrollY;
@@ -363,6 +448,7 @@
   // powrót po dłuższej przerwie: mógł zmienić się dzień, etap albo dane w drugim oknie
   let dzienRysunku = dzis();
   document.addEventListener('visibilitychange', async () => {
+    if (document.hidden) { zamknijAparat(); document.querySelectorAll('.aparat').forEach(e => { e.hidden = true; }); }
     if (document.hidden || !baza) return;
     if (stare) { stare = false; await wczytaj(); } else if (dzienRysunku === dzis()) return;
     dzienRysunku = dzis(); if (!document.querySelector('dialog')) { const y = scrollY; rysuj(); scrollTo(0, y); }
@@ -386,7 +472,9 @@
       await otworz();
       if ('BroadcastChannel' in window) { kanal = new BroadcastChannel('zerowka'); kanal.onmessage = async () => { stare = true; if (!document.hidden) { stare = false; await wczytaj(); if (!document.querySelector('dialog')) { const y = scrollY; rysuj(); scrollTo(0, y); } } }; }
       if (!history.state) history.replaceState({ g: 0 }, ''); else glebokosc = history.state.g || 0;
-      rysuj();
+      if (location.hash.startsWith('#odp=')) await wrocZKomputera(); else rysuj();
+      ['komputer', 'przeskok', 'wyniki'].forEach(k => localStorage.removeItem(k));   // po próbnej aplikacji z etapu 0
+      syn.sam();
     } catch (e) {
       $e.replaceChildren(h('main', {}, h('h1', {}, 'Nie można otworzyć ocen'), h('p', {}, 'Zamknij wszystkie okna Zerówki i otwórz ją jeszcze raz. Oceny nie zostały usunięte.'), h('p', { class: 'szary maly' }, String(e && e.message || e))));
     }
