@@ -1,2 +1,2 @@
 /* Plik robi narzedzia/wydaj_telefon.js. */
-globalThis.WERSJA = {"numer":"zerowka-27d694b5f53a","czas":"2026-12-27T18:57:06.384Z"};
+globalThis.WERSJA = {"numer":"zerowka-c65ae6113943","czas":"2026-12-27T19:09:11.138Z"};

@@ -116,9 +116,12 @@
 
   // ---------- wiersz z trzema przyciskami ----------
   let jedzie = 0;
+  /** Przewijanie jest włączone, dopóki ktoś go nie wyłączy w ustawieniach. */
+  const przewija = klucz => ust[klucz] !== false;
   /** Przewija tak, żeby przyciski tego wiersza stanęły na wysokości y, czyli pod kciukiem. W trakcie ruchu dotknięcia ocen nie działają. */
   function podKciuk(w, y) {
-    const od = scrollY, ile = w.querySelector('.oc').getBoundingClientRect().top - y, start = performance.now(), CZAS = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 200, nr = ++jedzie;
+    const od = scrollY, cel = Math.max(0, Math.min(document.documentElement.scrollHeight - innerHeight, od + w.querySelector('.oc').getBoundingClientRect().top - y)), ile = cel - od, start = performance.now(), CZAS = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 200, nr = ++jedzie;
+    if (Math.abs(ile) < 1) { jedzie = 0; return; }   // nie ma dokąd przewinąć, więc nic nie wstrzymuje dotknięć
     const krok = t => { if (nr !== jedzie) return; const p = Math.min(1, Math.max(0, (t - start) / CZAS)); scrollTo(0, od + ile * (1 - (1 - p) ** 3)); if (p < 1) requestAnimationFrame(krok); else jedzie = 0; };
     requestAnimationFrame(krok);
   }
@@ -250,7 +253,9 @@
   function ekranUmiejetnosci(u) {
     const a = aktywne(), ile = h('span', { class: 'ile', 'aria-live': 'off' }), przyp = () => (ust.przypiete || []).includes(u.id);
     const reszta = h('button', { class: 'b', onclick: pozostali }, 'Pozostali: umie');
-    const w = a.map(d => ({ d, ...wiersz(d, u, h('b', {}, d.numer + ' ' + podpis(d)), licz, () => nieobecni().includes(d.id) && 'dziś nieobecne') }));
+    const w = a.map(d => ({ d, ...wiersz(d, u, h('b', {}, d.numer + ' ' + podpis(d)), licz, () => nieobecni().includes(d.id) && 'dziś nieobecne', przewija('przewGrupa') && nastepne) }));
+    /** Następne obecne dziecko bez oceny, niżej na liście. */
+    function nastepne(e) { const i = w.findIndex(x => x.e === e), x = w.slice(i + 1).find(y => stan.czeka(y.d.id, u.id, etap(), ust.odNowa) && !nieobecni().includes(y.d.id)); return x && x.e; }
     const naOcene = () => L.pozostali(stan, a, u, etap(), ust.odNowa, nieobecni());
     function licz() { ile.textContent = ileMa(u) + '/' + a.length; reszta.disabled = !naOcene().length; }
     const odswiez = () => { w.forEach(x => x.odswiez()); licz(); };
@@ -279,7 +284,7 @@
     const licz = () => { ile.textContent = um.filter(u => !czeka(u)).length + '/' + um.length; };
     const grupy = [['Do oceny', um.filter(czeka)], ['Ocenione', um.filter(u => !czeka(u))]];
     const n = stan.notatkiDziecka(d.id), wiersze = [];
-    const jeden = u => { const x = { u, e: wiersz(d, u, h('b', {}, u.nazwa), licz, null, nastepny).e }; wiersze.push(x); return x.e; };
+    const jeden = u => { const x = { u, e: wiersz(d, u, h('b', {}, u.nazwa), licz, null, przewija('przewDziecko') && nastepny).e }; wiersze.push(x); return x.e; };
     const nastepny = e => { const i = wiersze.findIndex(x => x.e === e), x = wiersze.slice(i + 1).find(y => czeka(y.u)); return x && x.e; };
     uklad(podpis(d), [n.length ? [h('h2', {}, 'Notatki'), n.map(x => h('div', { class: 'notatka' }, h('p', {}, x.tekst), h('div', { class: 'szary maly' }, data(x.czas) + ', ' + RODZAJE[x.rodzajNotatki].toLowerCase() + (x.doOpisu ? ', do opisu' : ''),
         h('button', { class: 'link', onclick: () => okno('Usunąć tę notatkę?', h('p', {}, x.tekst), [['Anuluj'], ['Usuń', async () => { await usunNotatke(x); rysuj(); }, 'zle']]) }, 'Usuń'))))] : null,
@@ -391,7 +396,7 @@
   }
 
   // ---------- ustawienia ----------
-  const przelacznik = (klucz, napis, opis) => h('label', { class: 'wybor' }, h('input', { type: 'checkbox', checked: !!ust[klucz], onchange: async e => { await ustaw(klucz, e.target.checked); } }), h('span', {}, napis, h('small', {}, opis)));
+  const przelacznik = (klucz, napis, opis) => h('label', { class: 'wybor' }, h('input', { type: 'checkbox', checked: klucz.startsWith('przew') ? przewija(klucz) : !!ust[klucz], onchange: async e => { await ustaw(klucz, e.target.checked); } }), h('span', {}, napis, h('small', {}, opis)));
   function ustawienia() {
     const e = L.etapNaDzien(dzis(), terminy()), trwale = h('p', { class: 'szary maly' });
     const wyb = h('select', { onchange: async x => { await ustaw('etap', x.target.value); } }, [['sam', 'Sam według daty (teraz ' + L.ETAP_NAZWA[e] + ')'], ...L.ETAPY.map(x => [x, L.ETAP_NAZWA[x]])].map(([v, n]) => h('option', { value: v, selected: (ust.etap || 'sam') === v }, n)));
@@ -400,6 +405,8 @@
       h('fieldset', {}, h('legend', {}, 'Lista umiejętności'), [[false, 'Skrócona', '60 najważniejszych'], [true, 'Pełna', '114, cała podstawa programowa']].map(([v, n, o]) => h('label', { class: 'wybor' }, h('input', { type: 'radio', name: 'lista', checked: !!ust.pelna === v, onchange: () => ustaw('pelna', v) }), h('span', {}, n, h('small', {}, o))))),
       h('p', { class: 'szary maly' }, 'Zmiana listy nie usuwa żadnej oceny.'),
       przelacznik('odNowa', 'Oceniam wszystko od nowa', 'Bez tego „umie” z wcześniejszego etapu obowiązuje dalej.'),
+      h('fieldset', { id: 'przew' }, h('legend', {}, 'Po ocenie przewijaj samo do następnej'),
+        przelacznik('przewDziecko', 'Gdy oceniam jedno dziecko', 'Następne pytanie podjeżdża pod kciuk.'), przelacznik('przewGrupa', 'Gdy oceniam całą grupę', 'Następne dziecko bez oceny podjeżdża pod kciuk. Nieobecne są pomijane.')),
       h('ul', { class: 'lista' }, h('li', {}, h('a', { class: 'poz', href: '#ust/um' }, h('span', { class: 'naz' }, 'Własne i ukryte umiejętności'))), h('li', {}, h('a', { class: 'poz', href: '#lista' }, h('span', { class: 'naz' }, 'Dzieci'), h('span', { class: 'st' }, String(aktywne().length))))),
       h('h2', {}, 'Komputer'), h('ul', { class: 'lista' }, h('li', {}, h('a', { class: 'poz', href: '#tel' }, h('span', { class: 'naz' }, 'Połączenie z komputerem'), h('span', { class: 'st' }, ust.komputer ? 'połączony' : 'Połącz')))),
       h('h2', {}, 'Plik z ocenami'),

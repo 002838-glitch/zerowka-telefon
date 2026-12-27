@@ -1,7 +1,7 @@
 /* Aplikacja otwiera się z pamięci telefonu, więc działa bez internetu i od razu. Nowa wersja pobiera się w całości w tle,
    a przełącza dopiero na ekranie startowym. Numer wersji wpisuje narzedzia/wydaj_telefon.js – nie zmieniaj go ręcznie. */
 'use strict';
-const PAMIEC = 'zerowka-27d694b5f53a';
+const PAMIEC = 'zerowka-c65ae6113943';
 const PLIKI = ['./', 'styl.css', 'wersja.js', 'dane.js', 'oceny-logika.js', 'lista-logika.js', 'baza.js', 'polaczenie.js', 'synchronizacja.js', 'ekrany.js', 'manifest.webmanifest', 'ikona.svg', 'ikona-192.png', 'ikona-512.png'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(PAMIEC).then(c => c.addAll(PLIKI.map(p => new Request(p, { cache: 'reload' }))))));
