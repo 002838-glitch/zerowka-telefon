@@ -161,7 +161,7 @@
   function uklad(tytul, tresc, op) {
     op = op || {};
     $e.className = op.start ? 'duzy' : '';
-    $e.replaceChildren(h('header', {}, op.start ? null : wstecz(), h('h1', { tabindex: '-1' }, tytul), op.prawo || null), h('main', { class: op.dol ? 'zpaskiem' : '' }, tresc), op.dol ? h('div', { class: 'dol' }, h('div', { class: 'obok' }, op.dol)) : '');
+    $e.replaceChildren(h('header', {}, op.start ? null : wstecz(), h('h1', { tabindex: '-1' }, tytul, op.start ? h('small', { class: 'wersja' }, opisWersji()) : null), op.prawo || null), h('main', { class: op.dol ? 'zpaskiem' : '' }, tresc), op.dol ? h('div', { class: 'dol' }, h('div', { class: 'obok' }, op.dol)) : '');
     document.title = tytul === 'Zerówka' ? tytul : tytul + ' – Zerówka';
   }
   const pozycja = (napis, stanTekst, cel, gotowe) => h('li', {}, h('a', { class: 'poz', href: cel }, h('span', { class: 'naz' }, napis), h('span', { class: 'st' + (gotowe ? ' gotowe' : '') }, stanTekst)));
@@ -454,6 +454,20 @@
     dzienRysunku = dzis(); if (!document.querySelector('dialog')) { const y = scrollY; rysuj(); scrollTo(0, y); }
   });
 
+  // ---------- numer wersji: data wydania i czy jest aktualna ----------
+  const STANY = { sprawdzam: 'sprawdzam…', aktualna: '✓ aktualna', pobieram: 'pobieram nową…', bez: 'nie sprawdzono, brak internetu' };
+  let stanWersji = 'sprawdzam', sprawdzono = 0;
+  function opisWersji() { return 'Wersja: ' + new Date(globalThis.WERSJA.czas).toLocaleString('pl-PL', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + ', ' + STANY[stanWersji]; }
+  function ustawWersje(s) { stanWersji = s; document.querySelectorAll('.wersja').forEach(e => { e.textContent = opisWersji(); }); }
+  async function sprawdzWersje() {
+    if (!rejestracja || Date.now() - sprawdzono < 60000) return;
+    sprawdzono = Date.now(); ustawWersje('sprawdzam');
+    try { await rejestracja.update(); ustawWersje(rejestracja.installing || rejestracja.waiting ? 'pobieram' : 'aktualna'); aktualizuj(); }
+    catch (e) { sprawdzono = 0; ustawWersje('bez'); }
+  }
+  addEventListener('online', sprawdzWersje);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) sprawdzWersje(); });
+
   // ---------- nowa wersja aplikacji: przełącza się tylko na ekranie startowym, nigdy w trakcie oceniania ----------
   let rejestracja;
   function aktualizuj() { if (rejestracja && rejestracja.waiting && /^#?$/.test(location.hash) && !document.querySelector('dialog')) rejestracja.waiting.postMessage('przejmij'); }
@@ -462,9 +476,10 @@
     const byl = !!navigator.serviceWorker.controller; let raz = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (byl && !raz) { raz = true; location.reload(); } });
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => {
-      rejestracja = r; aktualizuj();
-      r.addEventListener('updatefound', () => { const n = r.installing; n.addEventListener('statechange', () => { if (n.state === 'installed' && byl) aktualizuj(); }); });
-    }).catch(() => { });
+      rejestracja = r; aktualizuj(); sprawdzWersje();
+      r.addEventListener('updatefound', () => { const n = r.installing; if (byl) ustawWersje('pobieram');
+        n.addEventListener('statechange', () => { if (n.state === 'installed' && byl) aktualizuj(); if (n.state === 'activated' && !byl) ustawWersje('aktualna'); if (n.state === 'redundant' && byl) { sprawdzono = 0; ustawWersje('bez'); } }); });
+    }).catch(() => ustawWersje('bez'));
   }
 
   (async () => {
