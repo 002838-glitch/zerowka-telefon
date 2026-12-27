@@ -290,7 +290,8 @@
   async function zrobPlik() {
     const wpisy = await baza.wszystko('wpisy'), t = new Date(), z = n => String(n).padStart(2, '0');
     const tresc = JSON.stringify({ format: 'zerowka', wersja: 1, proba, urzadzenie: ust.urzadzenie, utworzono: t.toISOString(), dzieci, wlasne: ust.wlasne || [], ukryte: ust.ukryte || [], pelna: !!ust.pelna, wpisy });
-    return { ile: wpisy.length, plik: new File([tresc], 'zerowka-' + (proba ? 'proba-' : '') + L.dzien(t) + '-' + z(t.getHours()) + z(t.getMinutes()) + '.txt', { type: 'text/plain' }) };
+    // typ text/csv, a nie text/plain: Quick Share w telefonie Samsung bierze text/plain za wklejony tekst i zgłasza błąd
+    return { ile: wpisy.length, plik: new File([tresc], 'zerowka-' + (proba ? 'proba-' : '') + L.dzien(t) + '-' + z(t.getHours()) + z(t.getMinutes()) + '.txt', { type: 'text/csv' }) };
   }
   async function wyslijPlik(tylkoZapis) {
     const { plik, ile } = await zrobPlik(); let gotowe = false;
