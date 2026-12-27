@@ -137,7 +137,9 @@
     document.title = tytul === 'Zerówka' ? tytul : tytul + ' – Zerówka';
   }
   const pozycja = (napis, stanTekst, cel, gotowe) => h('li', {}, h('a', { class: 'poz', href: cel }, h('span', { class: 'naz' }, napis), h('span', { class: 'st' + (gotowe ? ' gotowe' : '') }, stanTekst)));
-  const pozUm = u => { const n = ileMa(u), m = aktywne().length; return pozycja(u.nazwa, n >= m ? '✓ ' + n + '/' + m : n + '/' + m, '#k/' + u.id, n >= m); };
+  const pozUm = (u, naDzis) => { const n = ileMa(u), m = aktywne().length, g = n >= m || naDzis === true && gotoweDzis(u); return pozycja(u.nazwa, (g ? '✓ ' : '') + n + '/' + m, '#k/' + u.id, g); };
+  /** Na dziś gotowe: ocenione są wszystkie obecne dzieci. Nieobecne zostają do uzupełnienia w inny dzień. */
+  const gotoweDzis = u => !L.pozostali(stan, aktywne(), u, etap(), ust.odNowa, nieobecni()).length;
 
   // ---------- start ----------
   function paskiInformacji() {
@@ -156,15 +158,16 @@
     if (!dzieci.length) return powitanie();
     const a = aktywne(), um = umiejetnosci(), e = etap(), koniec = terminy()[e], t = L.tempo(stan, a, um, e, ust.odNowa, dzis(), koniec);
     const przyp = (ust.przypiete || []).filter(i => um.some(u => u.id === i)), lista = naDzis().filter(i => !przyp.includes(i)), wsz = przyp.concat(lista).map(kazda);
-    const gotowe = wsz.length > 0 && wsz.every(u => ileMa(u) >= a.length);
+    const gotowe = wsz.length > 0 && wsz.every(gotoweDzis), nb = nieobecni();
+    const kolejne = gotowe ? L.naDzis(stan, a.filter(d => !nb.includes(d.id)), um, e, ust.odNowa, 3, wsz.map(u => u.id)) : [];
     const plan = !t.zostalo ? 'W tym etapie wszystko jest ocenione.' : t.dni ? 'Żeby zdążyć do ' + data(koniec) + ', ' + L.odmiana(t.dziennie, 'wystarczy', 'wystarczą', 'wystarczy').replace(/^\d+ /, '') + ' ' + L.odmiana(t.dziennie, 'umiejętność', 'umiejętności', 'umiejętności') + ' dziennie.' : 'Termin etapu minął ' + data(koniec) + '. Do oceny zostało: ' + L.odmiana(t.zostalo, 'umiejętność', 'umiejętności', 'umiejętności') + '.';
     const nowe = stan.ile - (ust.plik ? ust.plik.ile : 0);
     uklad('Zerówka', [paskiInformacji(),
       h('p', {}, h('b', {}, 'Etap: ' + L.ETAP_NAZWA[e]), h('span', { class: 'szary' }, ', do ' + data(koniec))),
       h('h2', {}, 'Na dziś'),
-      wsz.length ? h('ul', { class: 'lista' }, wsz.map(pozUm)) : null,
+      wsz.length ? h('ul', { class: 'lista' }, wsz.map(u => pozUm(u, true))) : null,
       h('p', { class: 'szary', id: 'tempo' }, plan),
-      gotowe && t.zostalo ? h('button', { class: 'b', onclick: async () => { const n = L.naDzis(stan, a, um, e, ust.odNowa, 3, wsz.map(u => u.id)); await ustaw('naDzis', { klucz: ust.naDzis.klucz, lista: n }); rysuj(); } }, 'Dołóż kolejne') : null,
+      kolejne.length ? h('button', { class: 'b', onclick: async () => { await ustaw('naDzis', { klucz: ust.naDzis.klucz, lista: kolejne }); rysuj(); } }, 'Dołóż kolejne') : null,
       h('div', { class: 'obok' }, h('button', { class: 'b pri', onclick: () => idz('u') }, 'Oceniam umiejętność'), h('button', { class: 'b pri', onclick: () => idz('d') }, 'Oceniam dziecko')),
       h('h2', {}, 'Obszary'),
       h('ul', { class: 'lista' }, Object.entries(L.OBSZARY).map(([o, n]) => {
@@ -189,7 +192,7 @@
     const prosto = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l');
     function pokaz() {
       const q = prosto(szukaj.value.trim()), l = um.filter(u => !q || prosto(u.nazwa + ' ' + (u.podpowiedz || '')).includes(q));
-      box.replaceChildren(...Object.keys(L.OBSZARY).flatMap(o => { const x = l.filter(u => u.obszar === o); return x.length ? [obszar ? '' : h('h2', {}, L.OBSZARY[o]), h('ul', { class: 'lista' }, x.map(pozUm))] : []; }), l.length ? '' : h('p', { class: 'szary' }, 'Nie ma takiej umiejętności na liście.'));
+      box.replaceChildren(...Object.keys(L.OBSZARY).flatMap(o => { const x = l.filter(u => u.obszar === o); return x.length ? [obszar ? '' : h('h2', {}, L.OBSZARY[o]), h('ul', { class: 'lista' }, x.map(u => pozUm(u)))] : []; }), l.length ? '' : h('p', { class: 'szary' }, 'Nie ma takiej umiejętności na liście.'));
     }
     pokaz();
     uklad(obszar ? 'Obszar: ' + L.OBSZARY[obszar].toLowerCase() : 'Wybierz umiejętność', [obszar ? null : szukaj, box]);
