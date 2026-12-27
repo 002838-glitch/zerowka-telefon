@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' http://*:*; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#f4f6fb">
+<title>Zerówka</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="ikona.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styl.css">
+</head>
+<body>
+<main>
+  <h1>Próba połączenia</h1>
+
+  <section id="bez">
+    <p>Na komputerze ma być otwarta strona z kodem QR.</p>
+    <button class="b pri" id="skanuj">Zeskanuj kod z komputera</button>
+    <button class="b" id="pokazwpis">Wpisz adres ręcznie</button>
+    <form id="wpis" hidden>
+      <label>Adres z ekranu komputera<input id="wadres" inputmode="decimal" autocomplete="off" placeholder="192.168.1.10:47800"></label>
+      <label>Kod<input id="wkod" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <button class="b pri">Zapisz</button>
+    </form>
+  </section>
+
+  <section id="po" hidden>
+    <p>Komputer: <b id="kadres"></b> <button class="link" id="zmien">Zmień</button></p>
+    <button class="b pri" id="tlo">Połącz w tle</button>
+    <button class="b pri" id="przeskok">Wyślij na komputer</button>
+    <button class="b" id="duza">Wyślij na komputer dużą paczkę</button>
+  </section>
+
+  <div id="wynik" role="status" hidden><b id="wh"></b><span id="wt"></span></div>
+
+  <section id="podsumowanie" hidden>
+    <h2>Wyniki</h2>
+    <table><thead><tr><th></th><th>W Chrome</th><th>Z ikony</th></tr></thead><tbody id="tab"></tbody></table>
+  </section>
+
+  <section>
+    <h2>Telefon</h2>
+    <dl id="dane"></dl>
+  </section>
+</main>
+
+<div id="aparat" hidden>
+  <video id="obraz" playsinline muted></video>
+  <p>Skieruj telefon na kod QR na ekranie komputera.</p>
+  <button class="b" id="zamknij">Zamknij</button>
+</div>
+<script src="polaczenie.js"></script>
+<script src="aplikacja.js"></script>
+</body>
+</html>
