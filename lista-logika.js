@@ -97,6 +97,6 @@
     return { dzieci: wynik, dodane, brakuje: obecne.filter(d => d.aktywne && !zajete.has(d.id)) };
   }
 
-  const L = { odczytaj, odczytajPelne, polacz };
+  const L = { odczytaj, odczytajPelne, polacz, IMIONA };
   if (typeof module !== 'undefined' && module.exports) module.exports = L; else glob.ListaDzieci = L;
 })(globalThis);
