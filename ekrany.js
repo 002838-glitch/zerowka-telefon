@@ -115,7 +115,15 @@
   const przywroc = przed => dopisz(przed.map(p => ({ typ: p.ocena ? 'ocena' : 'cofniecie', dzieckoId: p.d, umiejetnoscId: p.u, etap: p.etap, ...(p.ocena ? { ocena: p.ocena } : {}) })));
 
   // ---------- wiersz z trzema przyciskami ----------
-  function wiersz(d, u, napis, poZmianie, dopisek) {
+  let jedzie = 0;
+  /** Przewija tak, żeby przyciski tego wiersza stanęły na wysokości y, czyli pod kciukiem. W trakcie ruchu dotknięcia ocen nie działają. */
+  function podKciuk(w, y) {
+    const od = scrollY, ile = w.querySelector('.oc').getBoundingClientRect().top - y, start = performance.now(), CZAS = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 200, nr = ++jedzie;
+    const krok = t => { if (nr !== jedzie) return; const p = Math.min(1, Math.max(0, (t - start) / CZAS)); scrollTo(0, od + ile * (1 - (1 - p) ** 3)); if (p < 1) requestAnimationFrame(krok); else jedzie = 0; };
+    requestAnimationFrame(krok);
+  }
+  /** dalej(e) – następny wiersz do oceny; bez niego ekran się nie przewija. */
+  function wiersz(d, u, napis, poZmianie, dopisek, dalej) {
     const kto = h('button', { class: 'kto', onclick: () => notatka(d), oncontextmenu: e => { e.preventDefault(); notatka(d); } }, napis, h('small', {}));
     const przyciski = L.OCENY.map(o => h('button', { class: 'o ' + o, onclick: () => ocen(o) }, h('i', {}), L.OCENA_NAZWA[o]));
     const e = h('div', { class: 'w' }, kto, h('div', { class: 'oc', role: 'group', 'aria-label': podpis(d) + ', ' + u.nazwa }, przyciski));
@@ -128,11 +136,13 @@
       kto.lastChild.textContent = op; e.classList.toggle('nie', !!(dopisek && dopisek()));
     }
     function ocen(o) {
-      const w = stan.wlasna(d.id, u.id, etap()), przed = [{ d: d.id, u: u.id, etap: etap(), ocena: w }], czysci = w === o;
+      if (jedzie) return;
+      const y = e.lastChild.getBoundingClientRect().top, w = stan.wlasna(d.id, u.id, etap()), przed = [{ d: d.id, u: u.id, etap: etap(), ocena: w }], czysci = w === o;
       drga(15);
       dopisz([{ typ: czysci ? 'cofniecie' : 'ocena', dzieckoId: d.id, umiejetnoscId: u.id, ...(czysci ? {} : { ocena: o }) }]);
       odswiez(); poZmianie();
-      pokazCofnij(podpis(d), 5000, () => { przywroc(przed); odswiez(); poZmianie(); });
+      const nast = dalej && !w && dalej(e); if (nast) podKciuk(nast, y);
+      pokazCofnij(podpis(d), 5000, () => { przywroc(przed); odswiez(); poZmianie(); if (nast) podKciuk(e, y); });
     }
     odswiez();
     return { e, odswiez };
@@ -268,10 +278,12 @@
     const um = umiejetnosci(), ile = h('span', { class: 'ile' }), czeka = u => stan.czeka(d.id, u.id, etap(), ust.odNowa);
     const licz = () => { ile.textContent = um.filter(u => !czeka(u)).length + '/' + um.length; };
     const grupy = [['Do oceny', um.filter(czeka)], ['Ocenione', um.filter(u => !czeka(u))]];
-    const n = stan.notatkiDziecka(d.id);
+    const n = stan.notatkiDziecka(d.id), wiersze = [];
+    const jeden = u => { const x = { u, e: wiersz(d, u, h('b', {}, u.nazwa), licz, null, nastepny).e }; wiersze.push(x); return x.e; };
+    const nastepny = e => { const i = wiersze.findIndex(x => x.e === e), x = wiersze.slice(i + 1).find(y => czeka(y.u)); return x && x.e; };
     uklad(podpis(d), [n.length ? [h('h2', {}, 'Notatki'), n.map(x => h('div', { class: 'notatka' }, h('p', {}, x.tekst), h('div', { class: 'szary maly' }, data(x.czas) + ', ' + RODZAJE[x.rodzajNotatki].toLowerCase() + (x.doOpisu ? ', do opisu' : ''),
         h('button', { class: 'link', onclick: () => okno('Usunąć tę notatkę?', h('p', {}, x.tekst), [['Anuluj'], ['Usuń', async () => { await usunNotatke(x); rysuj(); }, 'zle']]) }, 'Usuń'))))] : null,
-      grupy.map(([t, l]) => l.length ? h('section', { class: 'pod' }, h('h2', {}, t), l.map(u => wiersz(d, u, h('b', {}, u.nazwa), licz).e)) : null)], { prawo: ile, dol: [h('button', { class: 'b', onclick: () => notatka(d) }, 'Dodaj notatkę')] });
+      grupy.map(([t, l]) => l.length ? h('section', { class: 'pod' }, h('h2', {}, t), l.map(jeden)) : null)], { prawo: ile, dol: [h('button', { class: 'b', onclick: () => notatka(d) }, 'Dodaj notatkę')] });
     licz();
   }
 
@@ -437,7 +449,7 @@
   addEventListener('popstate', e => { glebokosc = (e.state && e.state.g) || 0; });
   addEventListener('hashchange', () => {
     if (location.hash.startsWith('#odp=')) { wrocZKomputera(); return; }
-    miejsca[tu] = przewiniecie; const nowe = !history.state; if (nowe) { glebokosc++; history.replaceState({ g: glebokosc }, ''); }
+    jedzie = 0; miejsca[tu] = przewiniecie; const nowe = !history.state; if (nowe) { glebokosc++; history.replaceState({ g: glebokosc }, ''); }
     tu = location.hash; schowajCofnij(); document.querySelectorAll('dialog').forEach(x => x.close());
     rysuj(); scrollTo(0, nowe ? 0 : miejsca[tu] || 0); przewiniecie = scrollY;
     const n = $e.querySelector('h1'); if (n) n.focus({ preventScroll: true });
