@@ -290,17 +290,16 @@
   async function zrobPlik() {
     const wpisy = await baza.wszystko('wpisy'), t = new Date(), z = n => String(n).padStart(2, '0');
     const tresc = JSON.stringify({ format: 'zerowka', wersja: 1, proba, urzadzenie: ust.urzadzenie, utworzono: t.toISOString(), dzieci, wlasne: ust.wlasne || [], ukryte: ust.ukryte || [], pelna: !!ust.pelna, wpisy });
-    // typ text/csv, a nie text/plain: Quick Share w telefonie Samsung bierze text/plain za wklejony tekst i zgłasza błąd
-    return { ile: wpisy.length, plik: new File([tresc], 'zerowka-' + (proba ? 'proba-' : '') + L.dzien(t) + '-' + z(t.getHours()) + z(t.getMinutes()) + '.txt', { type: 'text/csv' }) };
+    return { ile: wpisy.length, plik: new File([tresc], 'zerowka-' + (proba ? 'proba-' : '') + L.dzien(t) + '-' + z(t.getHours()) + z(t.getMinutes()) + '.txt', { type: 'text/plain' }) };
   }
-  async function wyslijPlik(tylkoZapis) {
-    const { plik, ile } = await zrobPlik(); let gotowe = false;
-    if (!tylkoZapis && navigator.canShare && navigator.canShare({ files: [plik] })) {
-      try { await navigator.share({ files: [plik] }); gotowe = true; } catch (e) { if (e.name === 'AbortError') return; }
-    }
-    if (!gotowe) { const a = h('a', { href: URL.createObjectURL(plik), download: plik.name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+  /** Plik trafia do Pobranych. navigator.share pominięte celowo: na Samsungu Quick Share zgłasza błąd dla pliku z Chrome, a ten sam plik z Pobranych dochodzi. */
+  async function wyslijPlik() {
+    const { plik, ile } = await zrobPlik(), a = h('a', { href: URL.createObjectURL(plik), download: plik.name });
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     await ustaw('plik', { czas: new Date().toISOString(), ile }); rysuj();
-    if (!gotowe) okno('Plik zapisany', h('p', {}, plik.name + ' jest w folderze Pobrane.'));
+    okno('Plik jest w telefonie', [h('p', {}, h('b', {}, plik.name)), h('p', {}, 'Teraz wyślij go na komputer:'),
+      h('ol', {}, h('li', {}, 'Otwórz aplikację Moje pliki, a w niej folder Pobrane.'), h('li', {}, 'Przytrzymaj ten plik i dotknij Udostępnij.'), h('li', {}, 'Wybierz Quick Share, a potem swój komputer.')),
+      h('p', { class: 'szary maly' }, 'Możesz też przenieść plik kablem. Nie wysyłaj go mailem ani komunikatorem.')]);
   }
 
   // ---------- ustawienia ----------
@@ -316,9 +315,8 @@
       h('ul', { class: 'lista' }, h('li', {}, h('a', { class: 'poz', href: '#ust/um' }, h('span', { class: 'naz' }, 'Własne i ukryte umiejętności'))), h('li', {}, h('a', { class: 'poz', href: '#lista' }, h('span', { class: 'naz' }, 'Dzieci'), h('span', { class: 'st' }, String(aktywne().length))))),
       h('h2', {}, 'Plik z ocenami'),
       h('p', {}, 'Plik zawiera imiona i oceny i nie jest zaszyfrowany. Przenieś go na komputer kablem albo przez Quick Share, nie mailem.'),
-      h('button', { class: 'b pri', disabled: !stan.ile, onclick: () => wyslijPlik(false) }, 'Wyślij plik'),
-      h('button', { class: 'b', disabled: !stan.ile, onclick: () => wyslijPlik(true) }, 'Zapisz plik w telefonie'),
-      ust.plik ? h('p', { class: 'szary maly' }, 'Ostatni plik: ' + new Date(ust.plik.czas).toLocaleString('pl-PL', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + '.') : null,
+      h('button', { class: 'b pri', disabled: !stan.ile, onclick: wyslijPlik }, 'Wyślij plik'),
+      ust.plik ? h('p', { class: 'szary maly' }, 'Ostatni zapisany plik: ' + new Date(ust.plik.czas).toLocaleString('pl-PL', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + '.') : null,
       h('h2', {}, 'Dane w telefonie'), trwale,
       proba ? h('button', { class: 'b zle', onclick: koniecProby }, 'Zakończ próbę') : [h('button', { class: 'b zle', disabled: true }, 'Usuń dane z telefonu'), h('p', { class: 'szary maly' }, 'Będzie można usunąć dane, gdy wszystkie oceny znajdą się na komputerze.'), h('button', { class: 'b', onclick: zacznijProbe }, 'Wypróbuj na zmyślonej grupie')]
     ]);
